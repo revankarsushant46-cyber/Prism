@@ -50,12 +50,38 @@ async function createReviews({ id, current, request, route, op, kvs }) {
       (child) => child.fields?.summary === task.title,
     );
     const known = await kvs.get(receipt);
-    if (existing || known) {
-      results.push({
-        title: task.title,
-        key: existing?.key || known,
-        status: "Already created",
-      });
+    const uncertain =
+      "Creation uncertain · Check the parent issue in Jira; no automatic retry";
+    const report = (status, key) =>
+      results.push({ title: task.title, ...(key ? { key } : {}), status });
+    if (existing?.key || typeof known === "string") {
+      const key = existing?.key || known;
+      if (existing?.key && known !== key) {
+        try {
+          // A visible child reconciles an incomplete receipt.
+          await kvs.set(receipt, key);
+        } catch {
+          report("Already created · Receipt could not be saved", key);
+          continue;
+        }
+      }
+      report("Already created", key);
+      continue;
+    }
+    if (known != null) {
+      report(uncertain);
+      continue;
+    }
+    try {
+      // Reserve before the external POST, so a lost response cannot trigger
+      // a second creation while Jira's child listing catches up.
+      await kvs.set(
+        receipt,
+        { pending: true },
+        { keyPolicy: "FAIL_IF_EXISTS" },
+      );
+    } catch {
+      report("Not sent · Could not reserve creation; reload and retry");
       continue;
     }
     const body = {
@@ -67,30 +93,54 @@ async function createReviews({ id, current, request, route, op, kvs }) {
         description: {
           type: "doc",
           version: 1,
-          content: task.description
-            .split("\n")
-            .map((text) => ({
-              type: "paragraph",
-              content: [{ type: "text", text }],
-            })),
+          content: task.description.split("\n").map((text) => ({
+            type: "paragraph",
+            content: [{ type: "text", text }],
+          })),
         },
       },
     };
-    const result = await request(route`/rest/api/3/issue`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    if (!result.ok) {
-      results.push({
-        title: task.title,
-        status: "Creation failed · HTTP " + result.status,
+    let result;
+    try {
+      result = await request(route`/rest/api/3/issue`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
       });
+    } catch {
+      report(uncertain);
       continue;
     }
-    const { key } = await result.json();
-    await kvs.set(receipt, key);
-    results.push({ title: task.title, key, status: "Created" });
+    if (!result.ok) {
+      // Only clear the reservation on a definite validation/authorization
+      // rejection. Timeouts and server errors cannot prove nothing was made.
+      if ([400, 401, 403, 404, 422].includes(result.status)) {
+        try {
+          await kvs.delete(receipt);
+          report("Creation failed · HTTP " + result.status);
+        } catch {
+          report(uncertain);
+        }
+      } else report(uncertain);
+      continue;
+    }
+    let key;
+    try {
+      ({ key } = await result.json());
+    } catch {
+      report(uncertain);
+      continue;
+    }
+    if (typeof key !== "string" || !/^[A-Z][A-Z0-9_]*-[0-9]+$/.test(key)) {
+      report(uncertain);
+      continue;
+    }
+    try {
+      await kvs.set(receipt, key);
+      report("Created", key);
+    } catch {
+      report("Created · Receipt could not be saved; check Jira", key);
+    }
   }
   return { results };
 }

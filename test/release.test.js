@@ -190,3 +190,139 @@ test("checklist transitions from ready to approved and re-locks on new revision"
   assert.equal(stale.stages[0].status, "fail");
   assert.equal(stale.stages[2].status, "locked");
 });
+
+test("ambiguous Jira creation never blindly reposts the same review", async () => {
+  const f = fixture();
+  f.op.domains = ["power"];
+  const request = f.request;
+  let created = false;
+  let visible = false;
+  f.request = async (url, options) => {
+    if (options) {
+      await request(url, options);
+      created = true;
+      throw Error("connection lost after Jira created the subtask");
+    }
+    const response = await request(url, options);
+    if (!visible || url.includes("createmeta")) return response;
+    const data = await response.json();
+    data.fields.subtasks = [
+      { key: "HW-1", fields: { summary: f.posts[0].fields.summary } },
+    ];
+    return { ok: true, json: async () => data };
+  };
+  const result = await createReviews(f);
+  assert.ok(created);
+  assert.match(result.results[0].status, /uncertain/i);
+  const retry = await createReviews(f);
+  assert.match(retry.results[0].status, /uncertain/i);
+  assert.equal(f.posts.length, 1);
+  visible = true;
+  const reconciled = await createReviews(f);
+  assert.equal(reconciled.results[0].key, "HW-1");
+  assert.equal(reconciled.results[0].status, "Already created");
+  visible = false;
+  assert.equal((await createReviews(f)).results[0].key, "HW-1");
+  assert.equal(f.posts.length, 1);
+});
+
+test("receipt reservation failure prevents Jira creation", async () => {
+  const f = fixture();
+  f.op.domains = ["power"];
+  f.kvs.set = async () => {
+    throw Error("storage unavailable");
+  };
+  const result = await createReviews(f);
+  assert.equal(f.posts.length, 0);
+  assert.match(result.results[0].status, /not sent/i);
+});
+
+test("definite rejection can be retried after correction", async () => {
+  const f = fixture();
+  f.op.domains = ["power"];
+  const request = f.request;
+  let rejectOnce = true;
+  f.request = async (url, options) => {
+    if (options && rejectOnce) {
+      rejectOnce = false;
+      f.posts.push(JSON.parse(options.body));
+      return { ok: false, status: 400 };
+    }
+    return request(url, options);
+  };
+  const rejected = await createReviews(f);
+  assert.match(rejected.results[0].status, /HTTP 400/);
+  assert.equal((await createReviews(f)).results[0].status, "Created");
+  assert.equal(f.posts.length, 2);
+});
+
+test("receipt write failure or malformed success does not permit duplicate POST", async () => {
+  for (const malformed of [false, true]) {
+    const f = fixture();
+    f.op.domains = ["power"];
+    const set = f.kvs.set;
+    const request = f.request;
+    f.kvs.set = async (key, value, opt) => {
+      if (typeof value === "string") throw Error("receipt write failed");
+      return set(key, value, opt);
+    };
+    if (malformed)
+      f.request = async (url, options) => {
+        const result = await request(url, options);
+        return options ? { ok: true, json: async () => ({}) } : result;
+      };
+    const first = await createReviews(f);
+    assert.match(first.results[0].status, /uncertain|receipt/i);
+    const retry = await createReviews(f);
+    assert.match(retry.results[0].status, /uncertain/i);
+    assert.equal(f.posts.length, 1);
+  }
+});
+
+test("server 5xx leaves a pending receipt and blocks blind retry", async () => {
+  const f = fixture();
+  f.op.domains = ["power"];
+  const request = f.request;
+  f.request = async (url, options) => {
+    if (!options) return request(url, options);
+    f.posts.push(JSON.parse(options.body));
+    return { ok: false, status: 503 };
+  };
+  assert.match((await createReviews(f)).results[0].status, /uncertain/i);
+  assert.match((await createReviews(f)).results[0].status, /uncertain/i);
+  assert.equal(f.posts.length, 1);
+});
+
+test("competing create requests share the durable reservation", async () => {
+  const f = fixture();
+  f.op.domains = ["power"];
+  const [first, second] = await Promise.all([
+    createReviews(f),
+    createReviews(f),
+  ]);
+  assert.equal(f.posts.length, 1);
+  assert.ok([first, second].some((r) => r.results[0].status === "Created"));
+  assert.ok([first, second].every((r) => r.results.length === 1));
+});
+
+test("a definite rejection of one task does not duplicate another successful task", async () => {
+  const f = fixture();
+  const request = f.request;
+  let rejectOnce = true;
+  f.request = async (url, options) => {
+    if (options && rejectOnce) {
+      rejectOnce = false;
+      f.posts.push(JSON.parse(options.body));
+      return { ok: false, status: 403 };
+    }
+    return request(url, options);
+  };
+  const first = await createReviews(f);
+  assert.match(first.results[0].status, /403/);
+  assert.equal(first.results[1].status, "Created");
+  const retry = await createReviews(f);
+  assert.equal(retry.results[0].status, "Created");
+  assert.equal(retry.results[1].status, "Already created");
+  assert.equal(first.results[1].key, retry.results[1].key);
+  assert.equal(f.posts.length, 3);
+});

@@ -74,7 +74,7 @@ The resolver stores a shared record per issue in Forge KVS. It checks Jira permi
 
 ## Release review
 
-Use **Explain checks** to inspect calculation inputs and **Compare revisions** to review changes against the baseline. **Review tasks** downloads drafts in standalone mode. On Jira, select tasks and confirm creation with an account allowed to create subtasks.
+Use **Explain checks** to inspect calculation inputs and **Compare revisions** to review changes against the baseline. **Review tasks** downloads drafts in standalone mode. On Jira, select tasks and confirm creation with an account allowed to create subtasks. A request that may have reached Jira but lost its response is marked **Creation uncertain**. Prism will not submit it a second time. Reload the parent issue and retry the review list to reconcile the existing task when it becomes visible. If the task was not actually created, a Jira editor can create the subtask manually with the exact displayed review title; Prism recognizes that visible task on the next attempt. Do not delete or reset a receipt without checking Jira first.
 
 A Jira admin must add **Prism release approval** to a test workflow transition and publish that workflow. The validator requires a saved board, complete passing checks, completed Prism reviews and approval of the current design. Closing a Jira subtask alone does not sign off the review. Apply the validator only to issues that require a board.
 
