@@ -1,8 +1,11 @@
 from playwright.sync_api import sync_playwright
 from pathlib import Path
 import os
+artifacts = Path(os.getenv('PRISM_TEST_ARTIFACTS', '.prism-test-artifacts')).resolve()
+artifacts.mkdir(parents=True, exist_ok=True)
 with sync_playwright() as pw:
- b=pw.firefox.launch() if os.getenv('FIREFOX') else pw.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+ opts = {'executable_path': os.environ['PRISM_CHROMIUM_PATH']} if os.getenv('PRISM_CHROMIUM_PATH') else {}
+ b = pw.firefox.launch() if os.getenv('FIREFOX') else pw.chromium.launch(**opts)
  p=b.new_page(viewport={'width':1280,'height':950})
  errors=[]
  p.on('pageerror',lambda e:errors.append(str(e)))
@@ -40,12 +43,12 @@ with sync_playwright() as pw:
  click('changed');assert p.locator('#table tr').count()==2
  click('changed')
  with p.expect_download() as d:click('offline')
- d.value.save_as('../Prism.html')
+ d.value.save_as(str(artifacts / 'Prism.html'))
  tab=b.new_page()
- tab.set_content(Path('../Prism.html').read_text())
+ tab.set_content(Path(str(artifacts / 'Prism.html')).read_text())
  assert tab.inner_text('#state')=='Blocked'
  tab.close()
- p.screenshot(path='../screen.png')
+ p.screenshot(path=str(artifacts / 'screen.png'))
  assert p.inner_text('#balance')=='100 mA over'
  click('fit');assert p.inner_text('#balance')=='0 mA spare'
  check('Blocked')
@@ -80,7 +83,7 @@ with sync_playwright() as pw:
  p.fill('#csv','Reference,MPN,Load_mA,Limit_mA\nU1,X,,1000\nU2,Y,560,');click('submit');check('Data needed')
  click('reset');click('submit');check('Blocked')
  p.set_viewport_size({'width':375,'height':800})
- p.screenshot(path='../mobile.png')
+ p.screenshot(path=str(artifacts / 'mobile.png'))
  assert p.evaluate('document.documentElement.scrollWidth<=375')
  click('battery');click('submit');check('Blocked')
  assert p.locator('#layout .stageMap button').count()==7
@@ -101,7 +104,7 @@ with sync_playwright() as pw:
  check('Blocked')
  assert p.evaluate('document.documentElement.scrollWidth<=375')
  p.set_viewport_size({'width':1280,'height':950})
- p.reload();check('Blocked');p.evaluate('window.scrollTo(0,0)');p.screenshot(path='../rails.png')
+ p.reload();check('Blocked');p.evaluate('window.scrollTo(0,0)');p.screenshot(path=str(artifacts / 'rails.png'))
  click('import');p.fill('#csv','Reference,Value,Footprint,Qty\n"R1,R2",10k,0603,2');click('submit');check('Data needed')
  assert 'R1' in p.inner_text('#gaps')
  click('import');click('extras')

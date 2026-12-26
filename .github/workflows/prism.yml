@@ -5,6 +5,7 @@ permissions:
 jobs:
   review:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -12,9 +13,37 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Check the included example
+        run: npm run check -- examples/ci
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r test/requirements.txt
+      - run: python -m playwright install --with-deps chromium
+      - name: Run the standalone browser walkthrough
+        run: |
+          python -m http.server 3000 --bind 127.0.0.1 --directory dist > /tmp/prism-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:3000/ > /dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:3000/ > /dev/null
+          python test/browser.py
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: prism-browser-diagnostics
+          path: |
+            .prism-test-artifacts/*.png
+            /tmp/prism-server.log
+          include-hidden-files: true
+          if-no-files-found: ignore
       - name: Check revision and report margins
         if: hashFiles('hardware/bom.csv') != ''
         run: node scripts/check.cjs hardware

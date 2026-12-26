@@ -7,7 +7,7 @@ For a fresh issue, try **Dual battery**. Compare B against the baseline, check t
 Prism checks each user's Jira access. A subtask without its own saved design offers a link to the visible parent. Existing child designs remain independent. Initial reads time out after nine seconds and offer Retry. The application cannot show that message if the host never loads the iframe or its JavaScript.
 
 
-Run `npm ci`, `npm test`, then `npm run build` with Node 22 or 24. Open dist/index.html locally or run `python3 -m http.server 3000 --directory dist`. With the server running, `python test/browser.py` uses Playwright and /usr/bin/chromium. Set FIREFOX=1 to exercise Playwright Firefox.
+Run `npm ci`, `npm test`, then `npm run build` with Node 22 or 24. Open dist/index.html locally or run `python3 -m http.server 3000 --directory dist`. Install the pinned browser test dependency with `python -m pip install -r test/requirements.txt`, then run `python -m playwright install chromium`. With the server running, `python test/browser.py` runs the standalone walkthrough in managed Chromium. Set PRISM_CHROMIUM_PATH to use an existing Chromium executable, or install Firefox and set FIREFOX=1. Screenshots and temporary downloads stay in the ignored .prism-test-artifacts folder.
 
 ### A reproducible walkthrough
 
@@ -27,7 +27,13 @@ Run `npm ci`, `npm test`, then `npm run build` with Node 22 or 24. Open dist/ind
 
 ### Git and distributor tools
 
-The included .github/workflows/prism.yml runs the build and tests for pushes and pull requests. Add hardware/bom.csv to run the board check and write the GitHub job summary. Optional files alongside it are base.csv, engineering.csv, constraints.json, board.net and board.pos. Run `npm run check -- examples/ci` locally. The job consumes committed exports. It does not run KiBot, upload designs to Jira or post PR comments. Passing numerical checks does not grant design approval.
+The included .github/workflows/prism.yml runs the build, Node regression tests, checked-in example CLI, and standalone Playwright browser walkthrough for pushes and pull requests. Add hardware/bom.csv to run the board check and write the GitHub job summary. Optional files alongside it are base.csv, engineering.csv, constraints.json, board.net and board.pos. Run `npm run check -- examples/ci` locally. The job consumes committed exports. It does not run KiBot, upload designs to Jira or post PR comments. Passing numerical checks does not grant design approval.
+
+### Follow-up verification
+
+- Run the same walkthrough on Firefox and Windows Edge as browser compatibility improves; the CI smoke suite uses Chromium.
+- Test permission denial, retries, and approval/revision concurrency on a dedicated Jira development site before publishing a Forge release. Do not use production issues or credentials in CI.
+- Review dependency advisories and confirm the package metadata license matches the repository MIT license before a public package release. Test on representative board exports with known ground truth; fixture acceptance is not hardware or safety certification.
 
 An optional local command `node scripts/mouser.cjs examples/eda.csv` requires MOUSER_API_KEY in the environment. Run only for part numbers you are authorized to share with Mouser. It sends up to 50 unique MPNs to the distributor, reports exact matches with available attributes, prices, stock and lifecycle data as JSON and leaves ambiguous results unresolved. No token is needed for ordinary imports. Never commit keys. Always verify ratings with manufacturer data. The live API was not exercised.
 
