@@ -1,4 +1,45 @@
-# Prism 0.7 · PCB change review
+<div align="center">
+
+# Prism 0.7
+
+**Engineering change review for PCB revisions.**
+
+Compare BOMs, calculate electrical and thermal margins, assign evidence-based reviews, and keep the approval trail with the Jira issue.
+
+`Forge Custom UI` · `JavaScript` · `Node.js` · `MIT`
+
+[Start with an example](#start-here) · [Import a board](#importing-a-real-board) · [CLI and CI](#git-and-distributor-tools) · [Jira integration](#forge-development) · [Review and approval](#release-review)
+
+</div>
+
+---
+
+## What Prism does
+
+| Workflow | Engineering value |
+| --- | --- |
+| Revision comparison | Compare a baseline and a candidate BOM, derive affected reviews, and preserve unchanged evidence where possible. |
+| Power + thermal model | Build the rail topology, calculate coincident peak and steady demands, estimate steady dissipation and explain failed limits. |
+| Placement inspection | Inspect component centroids, sides and distances from supplied positional exports; no PCB geometry reconstruction. |
+| Review evidence | Record reviewer notes, complete checks and export a bounded audit log; any saved design change clears final approval. |
+| Jira and Rovo | Resolve visible issues, keep per-issue state, reconcile uncertain subtask creation, and expose a read-only audit action. |
+| Local CLI | Reproduce checks on committed board exports without installing or granting access to Jira. |
+
+```text
+BOM / engineering sheet / optional placement & netlist
+                  │
+          Parse and validate
+                  │
+     Baseline ◄── Revision comparison ──► Candidate
+                  │
+        Rail, thermal and impact checks
+                  │
+     Evidence → Reviews → Current-revision approval
+                  │
+      Export / read-only Jira and Rovo audit
+```
+
+**Scope:** Prism is a first-order engineering review tool, not an EDA editor, a circuit/thermal simulator or certification of board safety. Real load profiles, component ratings and safety margins still require independent engineering verification. Test Forge permissions on an isolated Jira development site before release.
 
 ## Start here
 
